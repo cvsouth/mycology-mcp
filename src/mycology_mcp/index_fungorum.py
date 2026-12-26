@@ -5,8 +5,6 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from typing import Literal, Self
 
-from mcp.server.mcpserver.exceptions import ToolError
-
 from .http import Source
 
 SearchBy = Literal["name", "epithet", "author"]
@@ -59,6 +57,12 @@ class Record:
     def is_misspelling(self) -> bool:
         return self.status == "Orthographic variant"
 
+    @property
+    def is_later_homonym(self) -> bool:
+        """Whether an older name, for another fungus, is spelled the same (Article 53)."""
+        note = self.fields.get("NOMENCLATURAL COMMENT", "")
+        return self.status == "Illegitimate" and "Art. 52" not in note
+
 
 def _field(tag: str) -> str:
     """The field an XML tag stands for: CURRENT_x0020_NAME is "CURRENT NAME"."""
@@ -92,4 +96,4 @@ class IndexFungorum(Source):
             root = ET.fromstring(response.content)
             return [Record.read(element) for element in root.iter("IndexFungorum")]
         except (ET.ParseError, KeyError, ValueError) as error:
-            raise ToolError("Index Fungorum gave an answer this server cannot read.") from error
+            raise self.unreadable() from error

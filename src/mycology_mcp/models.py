@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from .index_fungorum import Record
 
 SITE = "https://www.indexfungorum.org"
+Status = Literal["current", "synonym", "no_current_name", "ambiguous", "not_found"]
 
 
 def _plain(text: str | None) -> str | None:
@@ -57,7 +58,7 @@ class FoundName(Homonym):
 
 class ResolvedName(BaseModel):
     query: str
-    status: Literal["current", "synonym", "no_current_name", "ambiguous", "not_found"] = Field(
+    status: Status = Field(
         description="synonym: use `current` instead. no_current_name: the name exists, but Index "
         "Fungorum does not say what it is called now. ambiguous: `homonyms` holds the choices"
     )
