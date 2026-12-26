@@ -1,0 +1,46 @@
+[project]
+name = "mycology-mcp"
+version = "0.1.0"
+description = "MCP server for fungal names: current names, synonyms and original publications"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+dependencies = [
+    "httpx2>=2.0",
+    "mcp>=2.4,<3",
+    "pydantic>=2.12",
+]
+
+[project.urls]
+Repository = "https://github.com/cvsouth/mycology-mcp"
+
+[project.scripts]
+mycology-mcp = "mycology_mcp.server:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/mycology_mcp"]
+
+[tool.pytest.ini_options]
+addopts = "-m 'not live'"
+markers = ["live: calls the real APIs (run with: uv run pytest -m live)"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "ASYNC", "RUF"]
+
+[tool.mypy]
+strict = true
+
+[dependency-groups]
+dev = [
+    "mypy>=2.5",
+    "pytest>=9.2",
+    "ruff>=0.17",
+]
