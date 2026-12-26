@@ -13,7 +13,7 @@ class GBIF(Source):
         Naming the kingdom would lose the moulds and mildews that mycologists study but GBIF does
         not count as fungi, such as Phytophthora.
         """
-        match = (await self.get("/species/match", name=name)).json()
+        match = await self.get_json("/species/match", name=name)
         # Other matches, such as HIGHERRANK, are only a genus or family the name might belong to.
         if match.get("matchType") not in ("EXACT", "FUZZY"):
             return None

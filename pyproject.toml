@@ -1,7 +1,7 @@
 [project]
 name = "mycology-mcp"
-version = "0.1.0"
-description = "MCP server for fungal names: current names, synonyms and original publications"
+version = "0.2.0"
+description = "MCP server for mycology: fungal names, hosts, specimens and DNA sequences"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]

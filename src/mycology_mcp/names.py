@@ -3,12 +3,13 @@
 import re
 import unicodedata
 from collections.abc import Callable
+from dataclasses import dataclass
 
 from mcp.server.mcpserver.exceptions import ToolError
 
 from .gbif import GBIF
 from .index_fungorum import IndexFungorum, Record
-from .models import Homonym, Name, ResolvedName
+from .models import Homonym, Name, ResolvedName, Status
 
 _RANKS = {
     "sp": "sp",
@@ -130,31 +131,88 @@ async def _candidates(index: IndexFungorum, query: str) -> list[Record]:
     return [r for r in await index.search(start, limit=limit) if r.is_name]
 
 
-async def resolve(index: IndexFungorum, gbif: GBIF, query: str) -> ResolvedName:
+@dataclass(frozen=True)
+class _Match:
+    chosen: Record | None
+    others: list[Record]
+    authors_differ: bool
+
+
+async def _match(index: IndexFungorum, query: str) -> _Match:
     if not _words(query):
-        return ResolvedName(query=query, status="not_found")
+        return _Match(None, [], False)
     same, authors_differ = _same_name(query, await _candidates(index, query))
-    if not same:
+    chosen = None if authors_differ and len(same) > 1 else _choose(same)
+    return _Match(chosen, [r for r in same if r is not chosen], authors_differ)
+
+
+async def resolve(index: IndexFungorum, gbif: GBIF, query: str) -> ResolvedName:
+    match = await _match(index, query)
+    homonyms = [Homonym.read(r) for r in match.others]
+    if match.chosen is None:
+        if homonyms:
+            return ResolvedName(query=query, status="ambiguous", homonyms=homonyms)
         suggestion = await _suggest(index, gbif, query)
         return ResolvedName(query=query, status="not_found", suggestion=suggestion)
 
-    chosen = None if authors_differ and len(same) > 1 else _choose(same)
-    homonyms = [Homonym.read(r) for r in same if r is not chosen]
-    if chosen is None:
-        return ResolvedName(query=query, status="ambiguous", homonyms=homonyms)
-
-    matched = await correct_spelling(index, chosen)
+    matched = await correct_spelling(index, match.chosen)
     current = await current_name(index, matched)
+    if current is None:
+        status: Status = "no_current_name"
+    else:
+        status = "current" if current.id == matched.id else "synonym"
     return ResolvedName(
         query=query,
-        status="no_current_name"
-        if current is None
-        else "current"
-        if current.id == matched.id
-        else "synonym",
+        status=status,
         matched=Name.read(matched),
-        misspelling=matched is not chosen,
+        misspelling=matched is not match.chosen,
         current=Name.read(current) if current else None,
         homonyms=homonyms,
-        authors_differ=authors_differ,
+        authors_differ=match.authors_differ,
     )
+
+
+@dataclass(frozen=True)
+class Fungus:
+    """A fungus to look up elsewhere, where its records may be under any of its names."""
+
+    record: Record
+    synonyms: list[Record]
+
+    @property
+    def is_species(self) -> bool:
+        """Whether it is a species or part of one, and not a genus or larger group."""
+        return "SPECIFIC EPITHET" in self.record.fields
+
+    def names(self, *, same_rank: bool) -> list[str]:
+        """Its names, the current one first, without those that also mean another fungus."""
+        names = [self.record.name]
+        names += [
+            r.name
+            for r in self.synonyms
+            if r.is_name
+            and not r.is_later_homonym
+            and (r.rank == self.record.rank if same_rank else self.is_species or r.rank == "gen.")
+        ]
+        # Index Fungorum writes "f.sp." and most others "f. sp.".
+        spellings = [(name, name.replace(" f.sp. ", " f. sp. ")) for name in names]
+        return list(dict.fromkeys(name for pair in spellings for name in pair))
+
+
+async def identify(index: IndexFungorum, gbif: GBIF, query: str) -> Fungus:
+    """The fungus `query` names. A ToolError if there isn't one, or no telling which."""
+    match = await _match(index, query)
+    if match.chosen is None:
+        if match.others:
+            choices = "; ".join(f"{r.name} {r.authors or ''}".strip() for r in match.others)
+            raise ToolError(f"{query!r} is the name of several fungi. Add the authors: {choices}.")
+        suggestion = await _suggest(index, gbif, query)
+        raise ToolError(
+            f"Index Fungorum has no fungus named {query!r}. "
+            + (f"Did you mean {suggestion!r}?" if suggestion else "Give its scientific name.")
+        )
+    matched = await correct_spelling(index, match.chosen)
+    current = await current_name(index, matched)
+    if current is None:
+        return Fungus(matched, [])
+    return Fungus(current, await index.names_for(current.id))
